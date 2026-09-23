@@ -10,7 +10,7 @@ static void battery_handler(BatteryChargeState state);
 Window *my_window = NULL;
 Layer *window_layer = NULL;
 
-TextLayer *text_time = NULL, *text_row_top = NULL, *text_row_bottom = NULL;
+TextLayer *text_time = NULL, *text_seconds = NULL, *text_row_top = NULL, *text_row_bottom = NULL;
 TextLayer *text_battery = NULL, *text_temp = NULL;
 Layer *graphics_layer = NULL;
 BitmapLayer *temp_layer = NULL, *step_icon_top = NULL, *step_icon_bottom = NULL;
@@ -20,13 +20,16 @@ GFont bn_69 = NULL, bn_30 = NULL, bn_26 = NULL, bn_20 = NULL, bn_19 = NULL;
 
 char s_row_top[ROW_TEXT_BUF_SIZE];
 char s_row_bottom[ROW_TEXT_BUF_SIZE];
-char s_time[] = "88.44mm";
+char s_time[6] = "88.44";     // hours:minutes, shown in the big font
+char s_time_sec[4] = ".88";   // seconds (with separator), shown smaller
 char s_battery[] = "100%";            // test
 char s_temp[] = "-100°";
 
 EffectLayer *zoom_layer_time = NULL, *zoom_layer_meteoicon = NULL;
 
 static bool s_app_active = false;
+static GRect s_time_container_frame;
+static char s_time_last[6] = "";  // last "HH:MM" applied to the layout, used to detect real changes
 
 uint8_t flag_hoursMinutesSeparator, flag_dateFormat, flag_bluetooth_alert, flag_language;
 uint8_t flag_topRow, flag_bottomRow, flag_live_steps;
@@ -61,9 +64,77 @@ static GRect get_time_frame()
 #endif
 }
 
+// Gap (px) between the end of "HH:MM" and the start of the seconds text.
+#define TIME_SECONDS_GAP 4
+// Vertical offset (px) from the top of the time area down to where the
+// seconds box starts. Increase to move the seconds down, decrease to move
+// them up. The seconds box always extends down to the bottom of the time
+// area (it's never sized tightly to the text), so changing this only
+// repositions the text - it can never clip it or make it look smaller.
+#define TIME_SECONDS_Y_OFFSET 28
+
+static GFont get_seconds_font(void)
+{
+#ifdef PBL_RECT
+  return bn_30;
+#else
+  return bn_20;
+#endif
+}
+
+// Lays out text_time ("HH:MM", big font) and text_seconds (smaller font)
+// side by side, centered as a group within s_time_container_frame.
+//
+// This is deliberately NOT called every second - only when the visible
+// "HH:MM" text actually changes (about once a minute, see tick_handler) or
+// when the container frame changes (e.g. timeline quickview). The seconds
+// layer is given a fixed-width slot, sized generously enough to fit any
+// "SS" value, so per-second updates never need to call this function or
+// move/resize any layer - they just swap the text inside the seconds'
+// already-placed box. That means every second only repaints the small
+// seconds area instead of shifting and repainting the whole clock, which is
+// both visually stable and much cheaper on battery.
+static void update_time_layout(void)
+{
+  if (!text_time || !text_seconds) return;
+
+  GRect frame = s_time_container_frame;
+  GFont sec_font = get_seconds_font();
+
+  GSize main_size = graphics_text_layout_get_content_size_with_attributes(
+      text_layer_get_text(text_time), bn_69, frame, GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+
+  // Reserve a fixed-width slot for the seconds block, sized from a
+  // representative "SS" string (using the current separator) rather than
+  // the live seconds text, plus a small safety margin in case the font's
+  // digits aren't perfectly monospaced. Because the slot's width never
+  // changes from one second to the next, the seconds layer's frame is set
+  // once here and left alone by every per-second update.
+  char sec_reserve[4] = { flag_hoursMinutesSeparator == 1 ? '.' : ':', '0', '0', '\0' };
+  GSize sec_size = graphics_text_layout_get_content_size_with_attributes(
+      sec_reserve, sec_font, frame, GTextOverflowModeFill, GTextAlignmentLeft, NULL);
+  sec_size.w += 4;
+
+  int16_t total_w = main_size.w + TIME_SECONDS_GAP + sec_size.w;
+  int16_t start_x = frame.origin.x + (frame.size.w - total_w) / 2;
+  if (start_x < frame.origin.x) start_x = frame.origin.x;
+
+  int16_t y_offset = TIME_SECONDS_Y_OFFSET;
+  if (y_offset > frame.size.h) y_offset = frame.size.h;
+
+  GRect main_frame = GRect(start_x, frame.origin.y, main_size.w, frame.size.h);
+  GRect sec_frame = GRect(start_x + main_size.w + TIME_SECONDS_GAP,
+                           frame.origin.y + y_offset,
+                           sec_size.w, frame.size.h - y_offset);
+
+  layer_set_frame(text_layer_get_layer(text_time), main_frame);
+  layer_set_frame(text_layer_get_layer(text_seconds), sec_frame);
+}
+
 static void set_time_frame(GRect frame)
 {
-  layer_set_frame(text_layer_get_layer(text_time), frame);
+  s_time_container_frame = frame;
+  update_time_layout();
 
   if (zoom_layer_time)
   {
@@ -486,10 +557,15 @@ void tick_handler(struct tm *tick_time, TimeUnits units_changed)
   if (flag_hoursMinutesSeparator == 1)
     format[2] = '.';
 
-  if (units_changed & MINUTE_UNIT)
-  { // on minutes change - change time
+  if (units_changed & SECOND_UNIT)
+  { // on every second - update time
 
     strftime(s_time, sizeof(s_time), format, tick_time);
+
+    char sec_format[4] = ":%S"; // e.g. ":30"
+    if (flag_hoursMinutesSeparator == 1)
+      sec_format[0] = '.';
+    strftime(s_time_sec, sizeof(s_time_sec), sec_format, tick_time);
 
     if (s_time[0] == ' ')
     { // if in 12h mode we have leading space in time - don't display it (it will screw centering of text) start with next char
@@ -499,6 +575,19 @@ void tick_handler(struct tm *tick_time, TimeUnits units_changed)
     {
       text_layer_set_text(text_time, s_time);
     }
+
+    // Only reposition the layers (which moves/repaints the big "HH:MM"
+    // text) when the hours/minutes actually changed - typically once a
+    // minute. Every other second, only the seconds' own text is swapped
+    // inside its already-placed box, so the hour/minute digits stay put
+    // and only the small seconds area needs to repaint.
+    if (strcmp(s_time, s_time_last) != 0)
+    {
+      strcpy(s_time_last, s_time);
+      update_time_layout();
+    }
+
+    text_layer_set_text(text_seconds, s_time_sec);
 
     if (!(tick_time->tm_min % flag_weatherInterval))
     { // on configured weather interval change - update the weather
@@ -664,6 +753,7 @@ static void inbox_received_callback(DictionaryIterator *iterator, void *context)
         tint_meteoicon();
         tint_step_icon();
         text_layer_set_text_color(text_time,        GColorFromHEX(flag_textColor));
+        text_layer_set_text_color(text_seconds,     GColorFromHEX(flag_textColor));
         text_layer_set_text_color(text_row_top,     GColorFromHEX(flag_textColor));
         text_layer_set_text_color(text_row_bottom,  GColorFromHEX(flag_textColor));
         text_layer_set_text_color(text_battery,     GColorFromHEX(flag_textColor));
@@ -936,7 +1026,8 @@ void handle_init(void)
   row_top_frame = GRect(0, 30 * PBL_DISPLAY_HEIGHT / 168, bounds.size.w, 31 * PBL_DISPLAY_HEIGHT / 168);
   row_bottom_text_align = GTextAlignmentCenter;
   text_row_top = create_text_layer(row_top_frame, bn_30, GTextAlignmentCenter);
-  text_time = create_text_layer(get_time_frame(), bn_69, GTextAlignmentCenter);
+  text_time = create_text_layer(get_time_frame(), bn_69, GTextAlignmentLeft);
+  text_seconds = create_text_layer(get_time_frame(), bn_30, GTextAlignmentLeft);
   row_bottom_frame = GRect(0, 129 * PBL_DISPLAY_HEIGHT / 168, bounds.size.w, 27 * PBL_DISPLAY_HEIGHT / 168);
   text_row_bottom = create_text_layer(row_bottom_frame, bn_26, GTextAlignmentCenter);
   text_battery = create_text_layer(GRect(PBL_DISPLAY_WIDTH - 46 * PBL_DISPLAY_WIDTH / 144, 0, 43 * PBL_DISPLAY_WIDTH / 144, 21 * PBL_DISPLAY_HEIGHT / 168), bn_19, GTextAlignmentRight);
@@ -955,7 +1046,8 @@ void handle_init(void)
   row_top_frame = GRect(0, 23, bounds.size.w, 31);
   row_bottom_text_align = GTextAlignmentLeft;
   text_row_top = create_text_layer(row_top_frame, bn_20, GTextAlignmentCenter);
-  text_time = create_text_layer(get_time_frame(), bn_69, GTextAlignmentCenter);
+  text_time = create_text_layer(get_time_frame(), bn_69, GTextAlignmentLeft);
+  text_seconds = create_text_layer(get_time_frame(), bn_20, GTextAlignmentLeft);
   row_bottom_frame = GRect(35, 111, 80, 27);
   text_row_bottom = create_text_layer(row_bottom_frame, bn_19, GTextAlignmentLeft);
   text_battery = create_text_layer(GRect(108, 111, 40, 21), bn_19, GTextAlignmentRight);
@@ -999,7 +1091,7 @@ void handle_init(void)
 
   bluetooth_connection_service_subscribe(bluetooth_handler);
 
-  tick_timer_service_subscribe(MINUTE_UNIT, tick_handler);
+  tick_timer_service_subscribe(SECOND_UNIT, tick_handler);
 
 #if defined(PBL_HEALTH)
   // requires "health" in package.json capabilities
@@ -1049,6 +1141,7 @@ void handle_deinit(void)
 
   if (text_row_bottom) { text_layer_destroy(text_row_bottom); text_row_bottom = NULL; }
   if (text_time) { text_layer_destroy(text_time); text_time = NULL; }
+  if (text_seconds) { text_layer_destroy(text_seconds); text_seconds = NULL; }
   if (text_row_top) { text_layer_destroy(text_row_top); text_row_top = NULL; }
   if (text_battery) { text_layer_destroy(text_battery); text_battery = NULL; }
   if (text_temp) { text_layer_destroy(text_temp); text_temp = NULL; }
