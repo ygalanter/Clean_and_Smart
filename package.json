@@ -25,6 +25,7 @@
             "KEY_LIVE_STEPS": 9,
             "KEY_BG_COLOR": 12,
             "KEY_LANGUAGE": 10,
+            "KEY_QUIET_TIME_ICON": 17,
             "KEY_TEXT_COLOR": 11,
             "KEY_TEMPERATURE_FORMAT": 3,
             "KEY_TOP_ROW": 6,
@@ -106,6 +107,24 @@
                     "name": "ICON_STEPS",
                     "targetPlatforms": [
                         "chalk"
+                    ],
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/icon_quiet_12.png",
+                    "name": "ICON_QUIET",
+                    "targetPlatforms": [
+                        "basalt",
+                        "chalk",
+                        "diorite"
+                    ],
+                    "type": "bitmap"
+                },
+                {
+                    "file": "images/icon_quiet_20.png",
+                    "name": "ICON_QUIET",
+                    "targetPlatforms": [
+                        "emery"
                     ],
                     "type": "bitmap"
                 },

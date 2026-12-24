@@ -17,6 +17,11 @@ Layer *graphics_layer = NULL;
 BitmapLayer *temp_layer = NULL, *step_icon_top = NULL, *step_icon_bottom = NULL;
 GBitmap *meteoicons_all = NULL, *meteoicon_current = NULL, *steps_icon_bitmap = NULL;
 
+#ifdef QUIET_TIME_SUPPORTED
+BitmapLayer *quiet_icon_layer = NULL;
+GBitmap *quiet_icon_bitmap = NULL;
+#endif
+
 GFont bn_69 = NULL, bn_30 = NULL, bn_26 = NULL, bn_20 = NULL, bn_19 = NULL;
 
 char s_row_top[ROW_TEXT_BUF_SIZE];
@@ -32,6 +37,7 @@ static bool s_app_active = false;
 uint8_t flag_hoursMinutesSeparator, flag_dateFormat, flag_bluetooth_alert, flag_language;
 uint8_t flag_topRow, flag_bottomRow, flag_live_steps;
 uint8_t flag_weatherInterval;
+bool flag_quietTimeIcon = false;
 int flag_textColor, flag_bgColor;
 int flag_batteryColor = BATTERY_COLOR_AUTO, flag_bluetoothColor = BLUETOOTH_COLOR_DEFAULT;
 bool flag_messaging_is_busy = false;
@@ -71,6 +77,15 @@ static void set_time_frame(GRect frame)
   {
     effect_layer_set_frame(zoom_layer_time, frame);
   }
+
+#ifdef QUIET_TIME_SUPPORTED
+  if (quiet_icon_layer)
+  {
+    GSize size = gbitmap_get_bounds(quiet_icon_bitmap).size;
+    layer_set_frame(bitmap_layer_get_layer(quiet_icon_layer),
+                    GRect(QUIET_ICON_X, frame.origin.y + QUIET_ICON_CENTER_Y - size.h / 2, size.w, size.h));
+  }
+#endif
 }
 
 static void set_time_frame_for_unobstructed_area(GRect free_area)
@@ -167,6 +182,24 @@ static void tint_step_icon(void)
   tint_palettized_bitmap(steps_icon_bitmap);
   if (step_icon_top) layer_mark_dirty(bitmap_layer_get_layer(step_icon_top));
   if (step_icon_bottom) layer_mark_dirty(bitmap_layer_get_layer(step_icon_bottom));
+}
+
+// there is no Quiet Time event, so this is polled: every minute, on focus and on settings change
+static void refresh_quiet_time_icon(void)
+{
+#ifdef QUIET_TIME_SUPPORTED
+  if (!quiet_icon_layer) return;
+  layer_set_hidden(bitmap_layer_get_layer(quiet_icon_layer), !(flag_quietTimeIcon && quiet_time_is_active()));
+#endif
+}
+
+static void tint_quiet_time_icon(void)
+{
+#ifdef QUIET_TIME_SUPPORTED
+  if (!quiet_icon_bitmap) return;
+  tint_palettized_bitmap(quiet_icon_bitmap);
+  if (quiet_icon_layer) layer_mark_dirty(bitmap_layer_get_layer(quiet_icon_layer));
+#endif
 }
 
 // configurable top/bottom rows (flag_topRow / flag_bottomRow); center time row unchanged
@@ -490,6 +523,7 @@ void tick_handler(struct tm *tick_time, TimeUnits units_changed)
 
   if (units_changed & MINUTE_UNIT)
   { // on minutes change - change time
+    refresh_quiet_time_icon();
 
     strftime(s_time, sizeof(s_time), format, tick_time);
 
@@ -665,6 +699,7 @@ static void inbox_received_callback(DictionaryIterator *iterator, void *context)
         flag_textColor = t->value->int32;
         tint_meteoicon();
         tint_step_icon();
+        tint_quiet_time_icon();
         text_layer_set_text_color(text_time,        GColorFromHEX(flag_textColor));
         text_layer_set_text_color(text_row_top,     GColorFromHEX(flag_textColor));
         text_layer_set_text_color(text_row_bottom,  GColorFromHEX(flag_textColor));
@@ -695,6 +730,14 @@ static void inbox_received_callback(DictionaryIterator *iterator, void *context)
         persist_write_int(KEY_BLUETOOTH_COLOR, t->value->int32);
         flag_bluetoothColor = t->value->int32;
         layer_mark_dirty(graphics_layer);
+      }
+      break;
+    case KEY_QUIET_TIME_ICON:
+      if ((t->value->int32 != 0) != flag_quietTimeIcon)
+      {
+        flag_quietTimeIcon = t->value->int32 != 0;
+        persist_write_bool(KEY_QUIET_TIME_ICON, flag_quietTimeIcon);
+        refresh_quiet_time_icon();
       }
       break;
     case KEY_TOP_ROW:
@@ -958,6 +1001,7 @@ void handle_init(void)
   flag_bgColor   = persist_exists(KEY_BG_COLOR)   ? persist_read_int(KEY_BG_COLOR)   : 0x000000;
   flag_batteryColor = persist_exists(KEY_BATTERY_COLOR) ? persist_read_int(KEY_BATTERY_COLOR) : BATTERY_COLOR_AUTO;
   flag_bluetoothColor = persist_exists(KEY_BLUETOOTH_COLOR) ? persist_read_int(KEY_BLUETOOTH_COLOR) : BLUETOOTH_COLOR_DEFAULT;
+  flag_quietTimeIcon = persist_read_bool(KEY_QUIET_TIME_ICON); // false when not set
   window_set_background_color(my_window, GColorFromHEX(flag_bgColor));
   tint_meteoicon();
 
@@ -1008,6 +1052,16 @@ void handle_init(void)
   bitmap_layer_set_compositing_mode(step_icon_bottom, GCompOpSet);
   layer_set_hidden(bitmap_layer_get_layer(step_icon_bottom), true);
   layer_add_child(window_layer, bitmap_layer_get_layer(step_icon_bottom));
+
+#ifdef QUIET_TIME_SUPPORTED
+  quiet_icon_bitmap = gbitmap_create_with_resource(RESOURCE_ID_ICON_QUIET);
+  quiet_icon_layer = bitmap_layer_create(GRectZero); // positioned next to the time by set_time_frame()
+  bitmap_layer_set_bitmap(quiet_icon_layer, quiet_icon_bitmap);
+  bitmap_layer_set_compositing_mode(quiet_icon_layer, GCompOpSet);
+  layer_set_hidden(bitmap_layer_get_layer(quiet_icon_layer), true);
+  layer_add_child(window_layer, bitmap_layer_get_layer(quiet_icon_layer));
+  tint_quiet_time_icon();
+#endif
 
   battery_state_service_subscribe(battery_handler);
 
@@ -1090,6 +1144,10 @@ void handle_deinit(void)
   if (step_icon_top) { bitmap_layer_destroy(step_icon_top); step_icon_top = NULL; }
   if (step_icon_bottom) { bitmap_layer_destroy(step_icon_bottom); step_icon_bottom = NULL; }
   if (steps_icon_bitmap) { gbitmap_destroy(steps_icon_bitmap); steps_icon_bitmap = NULL; }
+#ifdef QUIET_TIME_SUPPORTED
+  if (quiet_icon_layer) { bitmap_layer_destroy(quiet_icon_layer); quiet_icon_layer = NULL; }
+  if (quiet_icon_bitmap) { gbitmap_destroy(quiet_icon_bitmap); quiet_icon_bitmap = NULL; }
+#endif
   if (meteoicons_all) { gbitmap_destroy(meteoicons_all); meteoicons_all = NULL; }
   if (meteoicon_current) { gbitmap_destroy(meteoicon_current); meteoicon_current = NULL; }
   if (temp_layer) { bitmap_layer_destroy(temp_layer); temp_layer = NULL; }

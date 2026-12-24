@@ -18,6 +18,7 @@
 #define KEY_WEATHER_INTERVAL 14
 #define KEY_BATTERY_COLOR 15
 #define KEY_BLUETOOTH_COLOR 16
+#define KEY_QUIET_TIME_ICON 17
 
 #define BATTERY_COLOR_AUTO -1 /* battery line color follows charge level */
 #define BLUETOOTH_COLOR_DEFAULT 0x00FFFF
@@ -30,6 +31,11 @@
 #else
 #define ICON_WIDTH 36
 #define ICON_HEIGHT 18
+#endif
+
+// aplite firmware can't report Quiet Time
+#ifndef PBL_PLATFORM_APLITE
+#define QUIET_TIME_SUPPORTED
 #endif
 
 #define BLUETOOTH_ALERT_DISABLED 0
@@ -48,6 +54,10 @@ typedef enum {
 } RowDisplayMode;
 
 #define STEP_ICON_GAP 8
+
+// Quiet Time icon sits to the right of the time
+#define QUIET_ICON_X PBL_IF_RECT_ELSE(PBL_IF_HEIGHT_168_ELSE(131, 177), 149)
+#define QUIET_ICON_CENTER_Y 44 /* middle of the digits, from the top of the time frame */
 
 #define ROW_TEXT_BUF_SIZE 48
 #define ROW_DOW_ABBR_MAX 8   /* max UTF-8 bytes; Cyrillic abbrs are 2 chars = 4 bytes */
