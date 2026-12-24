@@ -38,7 +38,8 @@ global.localStorage = {
 
 const Clay = require('@rebble/clay/dist/js/index.js');
 const clayConfig = require(configPath);
-const clay = new Clay(clayConfig, null, { autoHandleEvents: false });
+const clayCustom = require(path.join(repoRoot, 'src/pkjs/clay-custom.js'));
+const clay = new Clay(clayConfig, clayCustom, { autoHandleEvents: false });
 const url = clay.generateUrl();
 
 const prefix = 'http://clay.pebble.com.s3-website-us-west-2.amazonaws.com/#';

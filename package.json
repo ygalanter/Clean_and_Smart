@@ -15,7 +15,9 @@
         "displayName": "Clean&Smart",
         "enableMultiJS": true,
         "messageKeys": {
+            "KEY_BATTERY_COLOR": 15,
             "KEY_BLUETOOTH_ALERT": 7,
+            "KEY_BLUETOOTH_COLOR": 16,
             "KEY_BOTTOM_ROW": 8,
             "KEY_DATE_FORMAT": 5,
             "KEY_HOURS_MINUTES_SEPARATOR": 4,
