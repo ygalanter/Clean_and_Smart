@@ -130,6 +130,14 @@
           { "label": "Strong",   "value": "4" },
           { "label": "Double",   "value": "5" }
         ]
+      },
+      {
+        "type": "toggle",
+        "messageKey": "KEY_QUIET_TIME_ICON",
+        "label": "Quiet Time indicator",
+        "description": "Shows a crossed-out bell while Quiet Time is active. May take up to a minute to update.",
+        "defaultValue": false,
+        "capabilities": ["NOT_PLATFORM_APLITE"]
       }
     ]
   },

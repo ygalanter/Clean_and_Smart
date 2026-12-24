@@ -24,7 +24,8 @@ var DEFAULT_SETTINGS = {
   bgColor:               0,
   batteryCustom:         0,
   batteryColor:          0x00ff00,
-  bluetoothColor:        0x00ffff
+  bluetoothColor:        0x00ffff,
+  quietTimeIcon:         0
 };
 
 function mergeSettings(stored) {
@@ -62,7 +63,8 @@ function settingsToClay(settings) {
     KEY_BG_COLOR:                settings.bgColor,
     BATTERY_CUSTOM:              !!settings.batteryCustom,
     KEY_BATTERY_COLOR:           settings.batteryColor,
-    KEY_BLUETOOTH_COLOR:         settings.bluetoothColor
+    KEY_BLUETOOTH_COLOR:         settings.bluetoothColor,
+    KEY_QUIET_TIME_ICON:         !!settings.quietTimeIcon
   };
 }
 
@@ -224,6 +226,7 @@ Pebble.addEventListener('webviewclosed', function (e) {
   var batteryCustom  = clayVal(clayData, 'BATTERY_CUSTOM', 0);
   var batteryColor   = clayVal(clayData, 'KEY_BATTERY_COLOR', DEFAULT_SETTINGS.batteryColor);
   var bluetoothColor = clayVal(clayData, 'KEY_BLUETOOTH_COLOR', DEFAULT_SETTINGS.bluetoothColor);
+  var quietTimeIcon  = clayVal(clayData, 'KEY_QUIET_TIME_ICON', 0);
 
   var msg = {};
   msg.KEY_HOURS_MINUTES_SEPARATOR = clayVal(clayData, 'KEY_HOURS_MINUTES_SEPARATOR');
@@ -234,6 +237,7 @@ Pebble.addEventListener('webviewclosed', function (e) {
   msg.KEY_BG_COLOR                = clayVal(clayData, 'KEY_BG_COLOR', 0);
   msg.KEY_BATTERY_COLOR           = batteryCustom ? batteryColor : BATTERY_COLOR_AUTO;
   msg.KEY_BLUETOOTH_COLOR         = bluetoothColor;
+  msg.KEY_QUIET_TIME_ICON         = quietTimeIcon;
   msg.KEY_TOP_ROW                 = clayVal(clayData, 'KEY_TOP_ROW');
   msg.KEY_BOTTOM_ROW              = clayVal(clayData, 'KEY_BOTTOM_ROW', 1);
   msg.KEY_LIVE_STEPS              = clayVal(clayData, 'KEY_LIVE_STEPS', 0);
@@ -260,7 +264,8 @@ Pebble.addEventListener('webviewclosed', function (e) {
     bgColor:               clayVal(clayData, 'KEY_BG_COLOR', 0),
     batteryCustom:         batteryCustom,
     batteryColor:          batteryColor,
-    bluetoothColor:        bluetoothColor
+    bluetoothColor:        bluetoothColor,
+    quietTimeIcon:         quietTimeIcon
   };
   localStorage.setItem('current_settings', JSON.stringify(current_settings));
 
