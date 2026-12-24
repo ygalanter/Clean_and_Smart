@@ -6,6 +6,7 @@
 
 void handle_deinit(void);
 static void battery_handler(BatteryChargeState state);
+static void refresh_battery_colors(void);
 
 Window *my_window = NULL;
 Layer *window_layer = NULL;
@@ -32,6 +33,7 @@ uint8_t flag_hoursMinutesSeparator, flag_dateFormat, flag_bluetooth_alert, flag_
 uint8_t flag_topRow, flag_bottomRow, flag_live_steps;
 uint8_t flag_weatherInterval;
 int flag_textColor, flag_bgColor;
+int flag_batteryColor = BATTERY_COLOR_AUTO, flag_bluetoothColor = BLUETOOTH_COLOR_DEFAULT;
 bool flag_messaging_is_busy = false;
 
 GRect bounds;
@@ -666,8 +668,8 @@ static void inbox_received_callback(DictionaryIterator *iterator, void *context)
         text_layer_set_text_color(text_time,        GColorFromHEX(flag_textColor));
         text_layer_set_text_color(text_row_top,     GColorFromHEX(flag_textColor));
         text_layer_set_text_color(text_row_bottom,  GColorFromHEX(flag_textColor));
-        text_layer_set_text_color(text_battery,     GColorFromHEX(flag_textColor));
         text_layer_set_text_color(text_temp,        GColorFromHEX(flag_textColor));
+        refresh_battery_colors();
       }
       break;
     case KEY_BG_COLOR:
@@ -676,6 +678,22 @@ static void inbox_received_callback(DictionaryIterator *iterator, void *context)
         persist_write_int(KEY_BG_COLOR, t->value->int32);
         flag_bgColor = t->value->int32;
         window_set_background_color(my_window, GColorFromHEX(flag_bgColor));
+        refresh_battery_colors();
+      }
+      break;
+    case KEY_BATTERY_COLOR:
+      if (t->value->int32 != flag_batteryColor)
+      {
+        persist_write_int(KEY_BATTERY_COLOR, t->value->int32);
+        flag_batteryColor = t->value->int32;
+        refresh_battery_colors();
+      }
+      break;
+    case KEY_BLUETOOTH_COLOR:
+      if (t->value->int32 != flag_bluetoothColor)
+      {
+        persist_write_int(KEY_BLUETOOTH_COLOR, t->value->int32);
+        flag_bluetoothColor = t->value->int32;
         layer_mark_dirty(graphics_layer);
       }
       break;
@@ -758,6 +776,11 @@ static bool is_light_background(void)
 static GColor battery_color_for_percent(uint8_t pct)
 {
 #ifdef PBL_COLOR
+  // a custom color replaces all charge-level colors
+  if (flag_batteryColor != BATTERY_COLOR_AUTO)
+  {
+    return GColorFromHEX(flag_batteryColor);
+  }
   if (pct >= 50)
   {
     return is_light_background() ? GColorIslamicGreen : GColorGreen;
@@ -768,8 +791,22 @@ static GColor battery_color_for_percent(uint8_t pct)
   }
   return GColorRed;
 #else
-  return GColorWhite;
+  return GColorFromHEX(flag_textColor);
 #endif
+}
+
+static GColor bluetooth_line_color(void)
+{
+  return GColorFromHEX(PBL_IF_COLOR_ELSE(flag_bluetoothColor, flag_textColor));
+}
+
+// battery text uses the text color on rect screens and the battery line color on round ones
+static void refresh_battery_colors(void)
+{
+  text_layer_set_text_color(text_battery, PBL_IF_RECT_ELSE(
+      GColorFromHEX(flag_textColor),
+      battery_color_for_percent(battery_state_service_peek().charge_percent)));
+  layer_mark_dirty(graphics_layer);
 }
 
 static void bluetooth_handler(bool state)
@@ -813,7 +850,7 @@ static void graphics_update_proc(Layer *layer, GContext *ctx)
   if (show_bt)
   {
     graphics_context_set_stroke_width(ctx, STATUS_LINE_HEIGHT);
-    graphics_context_set_stroke_color(ctx, GColorCyan);
+    graphics_context_set_stroke_color(ctx, bluetooth_line_color());
     graphics_draw_circle(ctx, center, 76);
   }
 #endif
@@ -827,18 +864,13 @@ static void graphics_update_proc(Layer *layer, GContext *ctx)
   graphics_draw_circle(ctx, center, 85);
 #endif
 
+#ifdef PBL_RECT // on Aplite & Basalt draw thick line
   if (show_bt)
   {
-#ifdef PBL_COLOR
-    graphics_context_set_fill_color(ctx, GColorCyan);
-#else
-    graphics_context_set_fill_color(ctx, GColorWhite);
-#endif
-
-#ifdef PBL_RECT // on Aplite & Basalt draw thick line
+    graphics_context_set_fill_color(ctx, bluetooth_line_color());
     graphics_fill_rect(ctx, GRect(0, PBL_DISPLAY_HEIGHT - STATUS_LINE_HEIGHT, PBL_DISPLAY_WIDTH, STATUS_LINE_HEIGHT), 0, GCornersAll);
-#endif
   }
+#endif
 }
 
 static void battery_handler(BatteryChargeState state)
@@ -924,6 +956,8 @@ void handle_init(void)
   flag_language = persist_exists(KEY_LANGUAGE) ? persist_read_int(KEY_LANGUAGE) : LANG_DEFAULT;
   flag_textColor = persist_exists(KEY_TEXT_COLOR) ? persist_read_int(KEY_TEXT_COLOR) : 0xFFFFFF;
   flag_bgColor   = persist_exists(KEY_BG_COLOR)   ? persist_read_int(KEY_BG_COLOR)   : 0x000000;
+  flag_batteryColor = persist_exists(KEY_BATTERY_COLOR) ? persist_read_int(KEY_BATTERY_COLOR) : BATTERY_COLOR_AUTO;
+  flag_bluetoothColor = persist_exists(KEY_BLUETOOTH_COLOR) ? persist_read_int(KEY_BLUETOOTH_COLOR) : BLUETOOTH_COLOR_DEFAULT;
   window_set_background_color(my_window, GColorFromHEX(flag_bgColor));
   tint_meteoicon();
 

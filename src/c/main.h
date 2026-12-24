@@ -16,6 +16,11 @@
 #define KEY_TEXT_COLOR 11
 #define KEY_BG_COLOR 12
 #define KEY_WEATHER_INTERVAL 14
+#define KEY_BATTERY_COLOR 15
+#define KEY_BLUETOOTH_COLOR 16
+
+#define BATTERY_COLOR_AUTO -1 /* battery line color follows charge level */
+#define BLUETOOTH_COLOR_DEFAULT 0x00FFFF
 
 #define WEATHER_INTERVAL_DEFAULT 60
 

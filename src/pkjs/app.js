@@ -1,8 +1,11 @@
 var Clay = require('@rebble/clay');
 var clayConfig = require('./config.json');
-var clay = new Clay(clayConfig, null, { autoHandleEvents: false });
+var clayCustom = require('./clay-custom');
+var clay = new Clay(clayConfig, clayCustom, { autoHandleEvents: false });
 
 var current_settings;
+
+var BATTERY_COLOR_AUTO = -1; // tells the watch to color the line by charge level
 
 var JS_READY_MAX_ATTEMPTS = 5;
 var JS_READY_RETRY_DELAY_MS = 1000;
@@ -18,7 +21,10 @@ var DEFAULT_SETTINGS = {
   bluetoothAlert:        1,
   language:              255,
   textColor:             16777215,
-  bgColor:               0
+  bgColor:               0,
+  batteryCustom:         0,
+  batteryColor:          0x00ff00,
+  bluetoothColor:        0x00ffff
 };
 
 function mergeSettings(stored) {
@@ -39,14 +45,8 @@ function normalizeWeatherInterval(interval) {
   return interval === 15 || interval === 30 || interval === 60 ? interval : 60;
 }
 
-function intColorToClayHex(n) {
-  var hex = (n >>> 0).toString(16);
-  while (hex.length < 6) {
-    hex = '0' + hex;
-  }
-  return hex;
-}
-
+// Colors are passed as numbers: Clay's color picker and the black & white selects
+// (whose option values are decimal) both accept them.
 function settingsToClay(settings) {
   return {
     KEY_HOURS_MINUTES_SEPARATOR: String(settings.hoursMinutesSeparator),
@@ -58,8 +58,11 @@ function settingsToClay(settings) {
     KEY_TEMPERATURE_FORMAT:      String(settings.temperatureFormat),
     KEY_WEATHER_INTERVAL:        String(normalizeWeatherInterval(settings.weatherInterval)),
     KEY_BLUETOOTH_ALERT:         String(settings.bluetoothAlert),
-    KEY_TEXT_COLOR:              intColorToClayHex(settings.textColor),
-    KEY_BG_COLOR:                intColorToClayHex(settings.bgColor)
+    KEY_TEXT_COLOR:              settings.textColor,
+    KEY_BG_COLOR:                settings.bgColor,
+    BATTERY_CUSTOM:              !!settings.batteryCustom,
+    KEY_BATTERY_COLOR:           settings.batteryColor,
+    KEY_BLUETOOTH_COLOR:         settings.bluetoothColor
   };
 }
 
@@ -218,6 +221,10 @@ Pebble.addEventListener('webviewclosed', function (e) {
 
   var clayData = clay.getSettings(e.response, false);
 
+  var batteryCustom  = clayVal(clayData, 'BATTERY_CUSTOM', 0);
+  var batteryColor   = clayVal(clayData, 'KEY_BATTERY_COLOR', DEFAULT_SETTINGS.batteryColor);
+  var bluetoothColor = clayVal(clayData, 'KEY_BLUETOOTH_COLOR', DEFAULT_SETTINGS.bluetoothColor);
+
   var msg = {};
   msg.KEY_HOURS_MINUTES_SEPARATOR = clayVal(clayData, 'KEY_HOURS_MINUTES_SEPARATOR');
   msg.KEY_DATE_FORMAT             = clayVal(clayData, 'KEY_DATE_FORMAT');
@@ -225,6 +232,8 @@ Pebble.addEventListener('webviewclosed', function (e) {
   msg.KEY_LANGUAGE                = clayVal(clayData, 'KEY_LANGUAGE');
   msg.KEY_TEXT_COLOR              = clayVal(clayData, 'KEY_TEXT_COLOR', 16777215);
   msg.KEY_BG_COLOR                = clayVal(clayData, 'KEY_BG_COLOR', 0);
+  msg.KEY_BATTERY_COLOR           = batteryCustom ? batteryColor : BATTERY_COLOR_AUTO;
+  msg.KEY_BLUETOOTH_COLOR         = bluetoothColor;
   msg.KEY_TOP_ROW                 = clayVal(clayData, 'KEY_TOP_ROW');
   msg.KEY_BOTTOM_ROW              = clayVal(clayData, 'KEY_BOTTOM_ROW', 1);
   msg.KEY_LIVE_STEPS              = clayVal(clayData, 'KEY_LIVE_STEPS', 0);
@@ -248,7 +257,10 @@ Pebble.addEventListener('webviewclosed', function (e) {
     bluetoothAlert:        clayVal(clayData, 'KEY_BLUETOOTH_ALERT'),
     language:              clayVal(clayData, 'KEY_LANGUAGE', 255),
     textColor:             clayVal(clayData, 'KEY_TEXT_COLOR', 16777215),
-    bgColor:               clayVal(clayData, 'KEY_BG_COLOR', 0)
+    bgColor:               clayVal(clayData, 'KEY_BG_COLOR', 0),
+    batteryCustom:         batteryCustom,
+    batteryColor:          batteryColor,
+    bluetoothColor:        bluetoothColor
   };
   localStorage.setItem('current_settings', JSON.stringify(current_settings));
 
